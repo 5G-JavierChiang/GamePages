@@ -67,17 +67,18 @@
         <div class="panel-head">
           <span class="panel-title">Statistic</span>
           <span class="panel-tools">
-            <span id="sim-mode" class="mode-label" title="跟著遊戲中的押注模式"></span>
+            <select id="sim-mode" title="看哪個模式的數據；遊戲切換模式時會跟著切換（▶ 是遊戲目前的模式）"></select>
             <select id="sim-file"></select>
             <button id="stats-reset" type="button">Reset</button>
             <button id="sim-lock" type="button" title="隱藏模擬數據">Lock</button>
           </span>
         </div>
-        <form id="sim-unlock" class="unlock" hidden>
-          <input id="sim-password" type="password" autocomplete="off" placeholder="Password">
-          <button type="submit">OK</button>
+        <!-- not a form / password field: the browser does not offer to save the password (the dots come from style.css) -->
+        <div id="sim-unlock" class="unlock" hidden>
+          <input id="sim-password" type="text" class="masked" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Password">
+          <button id="sim-unlock-ok" type="button">OK</button>
           <span id="sim-unlock-msg" class="muted"></span>
-        </form>
+        </div>
         <div id="sim-compare"></div>
         <div id="panel-divider" class="divider divider-h" title="拖曳調整統計與模擬文件的高度；雙擊回到預設"></div>
         <pre id="sim-text" class="panel-body">Loading…</pre>
@@ -370,15 +371,34 @@
 
         // ---------- the panel ----------
         var stats = {};
-        var selectedMode = null;   // math bet mode index shown: always the game's (its bet mode, or the feature it bought)
+        var selectedMode = null;   // math bet mode index shown: the game's (its bet mode, or the feature it bought), or one picked in the panel
+        var gameMode = null;       // math bet mode index the game is in
         var modeNames = {};        // math bet mode index -> name
         var shownUrl = null;
         var currentMath = null;
 
+        // the modes the game reported, and unlocked, those with simulation results
+        function fillModes() {
+          var indexes = Object.keys(modeNames);
+          (simIndex || []).forEach(function (f) { indexes.push(f.folder.split("_")[0]); });
+          if (selectedMode != null) indexes.push(selectedMode);
+          indexes = indexes.filter(function (v, i) { return indexes.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+          var select = $("#sim-mode");
+          select.innerHTML = "";
+          indexes.forEach(function (index) {
+            var folder = simFolder(index);
+            var name = folder ? folder.folder : (modeNames[index] || index);
+            var o = el("option", null, (index === gameMode ? "▶ " : "") + name);
+            o.value = index;
+            select.appendChild(o);
+          });
+          select.value = selectedMode == null ? "" : selectedMode;
+          select.style.display = indexes.length ? "" : "none"; // an old build reports nothing
+        }
         function fillFiles(file) {
           var select = $("#sim-file");
           var folder = simFolder(selectedMode);
-          $("#sim-mode").textContent = folder ? folder.folder : (modeNames[selectedMode] || "");
+          fillModes();
           select.innerHTML = "";
           shownUrl = null;
           if (!folder) { showText(simIndex ? "No data（build 時 Simulator/SimulationData 底下沒有這個模式的結果）" : ""); renderCompare(); return; }
@@ -413,7 +433,7 @@
           var band = r.spins > 0 && isFinite(sd) ? 196 * sd / Math.sqrt(r.spins) : NaN;
           var rows = [
             ["Round", fmtInt(r.spins), fmtInt(simValue(table, "Entry_count", "ALL"))],
-            ["TotalWin / TotalBet", fmtMoney(r.bet) + " / " + fmtMoney(r.win), ""],
+            ["TotalWin / TotalBet", fmtMoney(r.win) + " / " + fmtMoney(r.bet), ""],
             ["NetWin", fmtMoney(r.win - r.bet), ""],
             ["RTP_95%_CI", isFinite(band) ? fmtPct(simRtp - band) + " ~ " + fmtPct(simRtp + band) : "-", ""],
             ["TotalRTP", fmtPct(rtp), fmtPct(simRtp)],
@@ -444,14 +464,16 @@
           box.appendChild(t);
         }
 
-        // the mode follows the game; any file of that mode can be picked
+        // the panel follows the game when it changes mode; in between any other mode, and any file of it, can be picked
         function showMode(index, math, name) {
           if (math) currentMath = math;
           if (name) modeNames[index] = name;
-          if (String(index) === String(selectedMode)) { renderCompare(); return; }
-          selectedMode = String(index);
+          if (String(index) === gameMode) { renderCompare(); return; }
+          gameMode = String(index);
+          selectedMode = gameMode;
           fillFiles(null);
         }
+        $("#sim-mode").onchange = function () { selectedMode = $("#sim-mode").value; fillFiles(null); };
         $("#sim-file").onchange = showFile;
 
         // the line between the statistics and the result text: drag for the statistics' height, double click for its own height
@@ -520,17 +542,23 @@
           $("#sim-unlock-msg").textContent = "";
           if (!form.hidden) $("#sim-password").focus();
         };
-        $("#sim-unlock").onsubmit = function (e) {
-          e.preventDefault();
+        function submitPassword() {
           var password = $("#sim-password").value;
           if (password) unlock(password, false);
+        }
+        $("#sim-unlock-ok").onclick = submitPassword;
+        $("#sim-password").onPageKey = function (e) { // see the key listener below: the field's own listeners get no keys
+          if (e.key === "Enter") submitPassword();
+          else if (e.key === "Escape") $("#sim-unlock").hidden = true;
         };
-        $("#sim-password").onkeydown = function (e) { if (e.key === "Escape") $("#sim-unlock").hidden = true; };
         // The game listens to the keyboard on the whole page and swallows the keys (only pasting got through).
-        // Registered before the game loads, at the first stop of every key event: keys typed in the page's own fields never reach the game.
+        // Registered before the game loads, at the first stop of every key event: keys typed in the page's own fields never reach the game
+        // (nor the field's own listeners, so a field handles its keys in onPageKey).
         ["keydown", "keypress", "keyup"].forEach(function (type) {
           window.addEventListener(type, function (e) {
-            if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) e.stopImmediatePropagation();
+            if (!e.target || !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+            e.stopImmediatePropagation();
+            if (type === "keydown" && e.target.onPageKey) e.target.onPageKey(e);
           }, true);
         });
         $("#sim-lock").onclick = lock;

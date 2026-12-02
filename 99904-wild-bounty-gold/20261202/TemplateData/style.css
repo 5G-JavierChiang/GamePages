@@ -44,6 +44,7 @@ body.dragging-h { cursor: row-resize; user-select: none }
 .sim-locked #sim-compare { flex: 1 1 auto; height: auto !important }
 .unlock { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line) }
 .unlock[hidden] { display: none }
+.unlock input.masked { -webkit-text-security: disc } /* dots without a password field */
 .unlock input { flex: 0 1 160px; min-width: 60px; background: #2b2e36; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: 12px var(--font) }
 
 /* ---------- the game ---------- */
