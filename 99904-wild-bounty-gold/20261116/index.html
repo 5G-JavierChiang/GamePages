@@ -526,6 +526,13 @@
           if (password) unlock(password, false);
         };
         $("#sim-password").onkeydown = function (e) { if (e.key === "Escape") $("#sim-unlock").hidden = true; };
+        // The game listens to the keyboard on the whole page and swallows the keys (only pasting got through).
+        // Registered before the game loads, at the first stop of every key event: keys typed in the page's own fields never reach the game.
+        ["keydown", "keypress", "keyup"].forEach(function (type) {
+          window.addEventListener(type, function (e) {
+            if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) e.stopImmediatePropagation();
+          }, true);
+        });
         $("#sim-lock").onclick = lock;
         // another unit of this tab unlocked or locked
         window.addEventListener("storage", function (e) {
