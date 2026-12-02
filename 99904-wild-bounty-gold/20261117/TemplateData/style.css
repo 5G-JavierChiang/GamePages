@@ -1,17 +1,88 @@
-body { padding: 0; margin: 0 }
-#unity-container { position: absolute }
-#unity-container.unity-desktop { left: 50%; top: 50%; transform: translate(-50%, -50%) }
-#unity-container.unity-mobile { position: fixed; width: 100%; height: 100% }
-#unity-canvas { background: #231F20 }
+:root {
+  --bg: #15161a;
+  --panel: #1f2127;
+  --line: #34373f;
+  --text: #e8e8ec;
+  --muted: #9a9fab;
+  --accent: #d9a94a;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+}
+html, body { height: 100% }
+body { padding: 0; margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); overflow: hidden }
+
+/* ---------- unit: game | statistics + simulation ---------- */
+#layout { display: none; gap: 10px; height: 100vh; padding: 8px; box-sizing: border-box; align-items: flex-start }
+body.unit #layout { display: flex }
+#unit-spacer { display: none; flex: 1 1 0; margin-right: 16px }
+body.centered #unit-spacer { display: block }
+#unit-divider { align-self: stretch }
+#game-area { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-start }
+body.centered #game-area { justify-content: center } /* a unit alone: the game stays in the middle of the page */
+.panel { align-self: stretch; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap }
+.panel-title { font-weight: 600; color: var(--accent); flex: 0 0 auto }
+.panel-tools { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex: 1 1 auto; min-width: 0 }
+.panel-tools select { flex: 0 1 auto; min-width: 40px; text-overflow: ellipsis }
+.panel-tools button { flex: 0 0 auto }
+.mode-label { display: inline-block; padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; color: var(--text); background: #262930; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0 }
+.panel-body { flex: 1 1 auto; overflow: auto; margin: 0; padding: 10px }
+.empty { color: var(--muted); font-size: 13px }
+button, select { background: #2b2e36; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: 12px var(--font); cursor: pointer; max-width: 100% }
+button:hover, select:hover { border-color: var(--accent) }
+a { color: var(--accent); font-size: 12px }
+
+table.compare { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums }
+table.compare th, table.compare td { padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap }
+table.compare th { text-align: left; font-weight: normal; color: var(--muted) }
+table.compare td, table.compare th.num { text-align: right }
+#sim-compare { padding: 8px 10px; overflow: auto; flex: 0 0 auto; box-sizing: border-box }
+.divider.divider-h { flex: 0 0 6px; cursor: row-resize }
+body.dragging-h { cursor: row-resize; user-select: none }
+#sim-text { font: 12px/1.45 Consolas, "Courier New", monospace; white-space: pre; color: #cfd2da }
+/* locked: the live statistics alone, the simulation results hidden */
+.sim-locked #sim-file, .sim-locked #sim-lock, .sim-locked #panel-divider, .sim-locked #sim-text { display: none }
+.sim-locked #sim-compare { flex: 1 1 auto; height: auto !important }
+.unlock { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line) }
+.unlock[hidden] { display: none }
+.unlock input { flex: 0 1 160px; min-width: 60px; background: #2b2e36; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: 12px var(--font) }
+
+/* ---------- the game ---------- */
+#unity-container { position: relative; flex: 0 0 auto }
+#unity-container.unity-mobile { position: fixed; inset: 0; width: 100%; height: 100% }
+#unity-canvas { display: block; background: #231F20 }
 .unity-mobile #unity-canvas { width: 100%; height: 100% }
-#unity-loading-bar { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; width: min(320px, 80vw); text-align: center; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif; color: #e8e8ec }
+#unity-loading-bar { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; width: min(320px, 80%); text-align: center; color: var(--text) }
 #unity-loading-title { font-size: 16px; font-weight: 600; margin-bottom: 14px }
 #unity-progress-bar-empty { width: 100%; height: 12px; border-radius: 6px; background: #3a3d46; overflow: hidden }
-#unity-progress-bar-full { width: 0%; height: 100%; border-radius: 6px; background: #d9a94a; transition: width 0.15s linear }
+#unity-progress-bar-full { width: 0%; height: 100%; border-radius: 6px; background: var(--accent); transition: width 0.15s linear }
 #unity-progress-info { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; color: #b5b9c4; font-variant-numeric: tabular-nums }
-#unity-footer { position: relative }
+#unity-footer { position: relative; height: 38px }
 .unity-mobile #unity-footer { display: none }
-#unity-logo-title-footer { float:left; width: 102px; height: 38px; background: url('unity-logo-title-footer.png') no-repeat center }
-#unity-build-title { float: right; margin-right: 10px; line-height: 38px; font-family: arial; font-size: 18px }
-#unity-fullscreen-button { cursor:pointer; float: right; width: 38px; height: 38px; background: url('fullscreen-button.png') no-repeat center }
-#unity-warning { position: absolute; left: 50%; top: 5%; transform: translate(-50%); background: white; padding: 10px; display: none }
+#unity-logo-title-footer { float: left; width: 102px; height: 38px; background: url('unity-logo-title-footer.png') no-repeat center; filter: invert(1) }
+#unity-build-title { float: right; margin-right: 10px; line-height: 38px; font-size: 15px; color: var(--muted) }
+#unity-fullscreen-button { cursor: pointer; float: right; width: 38px; height: 38px; background: url('fullscreen-button.png') no-repeat center }
+#unity-warning { position: absolute; left: 50%; top: 5%; transform: translate(-50%); background: white; color: black; padding: 10px; display: none }
+
+/* phone: the game alone */
+body.mobile .panel { display: none }
+body.mobile #layout { padding: 0 }
+body.mobile #unit-divider { display: none }
+
+/* ---------- host: units side by side ---------- */
+.muted { color: var(--muted); font-size: 12px }
+#host { display: none; flex-direction: column; height: 100vh }
+body.host #host { display: flex }
+#host-bar { display: flex; align-items: center; gap: 14px; padding: 6px 12px; border-bottom: 1px solid var(--line) }
+.host-title { font-weight: 600; color: var(--accent) }
+.counter { display: inline-flex; align-items: center; gap: 6px }
+.counter button { width: 28px; height: 26px; padding: 0; font-size: 16px; line-height: 1 }
+.counter button:disabled { opacity: 0.35; cursor: default; border-color: var(--line) }
+#unit-count { min-width: 14px; text-align: center; font-variant-numeric: tabular-nums }
+#units { flex: 1; display: flex; min-height: 0 }
+.unit { display: flex; flex-direction: column; min-width: 160px }
+.unit-head { display: flex; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line) }
+.unit iframe { flex: 1; width: 100%; border: 0; display: block; background: var(--bg) }
+.divider { flex: 0 0 6px; cursor: col-resize; background: var(--line); touch-action: none }
+.divider:hover { background: var(--accent) }
+body.dragging iframe { pointer-events: none }
+body.dragging { cursor: col-resize; user-select: none }

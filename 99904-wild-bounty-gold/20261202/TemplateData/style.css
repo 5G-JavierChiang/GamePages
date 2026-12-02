@@ -39,6 +39,12 @@ table.compare td, table.compare th.num { text-align: right }
 .divider.divider-h { flex: 0 0 6px; cursor: row-resize }
 body.dragging-h { cursor: row-resize; user-select: none }
 #sim-text { font: 12px/1.45 Consolas, "Courier New", monospace; white-space: pre; color: #cfd2da }
+/* locked: the live statistics alone, the simulation results hidden */
+.sim-locked #sim-file, .sim-locked #sim-lock, .sim-locked #panel-divider, .sim-locked #sim-text { display: none }
+.sim-locked #sim-compare { flex: 1 1 auto; height: auto !important }
+.unlock { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line) }
+.unlock[hidden] { display: none }
+.unlock input { flex: 0 1 160px; min-width: 60px; background: #2b2e36; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: 12px var(--font) }
 
 /* ---------- the game ---------- */
 #unity-container { position: relative; flex: 0 0 auto }

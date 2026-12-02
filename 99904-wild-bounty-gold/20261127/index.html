@@ -8,111 +8,700 @@
     <link rel="stylesheet" href="TemplateData/style.css">
   </head>
   <body>
-    <div id="unity-container" class="unity-desktop">
-      <canvas id="unity-canvas" width=1280 height=720 tabindex="-1"></canvas>
-      <div id="unity-loading-bar">
-        <div id="unity-loading-title">載入中…</div>
-        <div id="unity-progress-bar-empty">
-          <div id="unity-progress-bar-full"></div>
-        </div>
-        <div id="unity-progress-info">
-          <span id="unity-progress-size"></span>
-          <span id="unity-progress-percent">0%</span>
-        </div>
+    <!--
+      A published version lives in a dated folder next to its siblings (<game>/20261127/, <game>/20261202/ ...), listed as
+      <a class="card" href="20261127/"> in <game>/index.html. This page opens two ways:
+        index.html                          the host: 1-4 units side by side (− / + to add, drag the lines between them),
+                                            each unit a version of its own, its bet mode (changed in the game) shown; kept in the URL as
+                                            ?units=20261202:NORMAL,20261127:EXTRA
+        index.html?unit=1&mode=EXTRA        one unit: the game and, next to it, its live statistics; unlocked, also the simulation
+                                            results of that same version (SimulationData.bin of this folder)
+      The game reports to the page through Assets/Plugins/WebGL/WebPanel.jslib (WebPanel.cs). The simulation results are
+      confidential: encrypted with a password into SimulationData.bin by Assets/Editor/WebGLSimulationDataPostprocess.cs.
+      They stay hidden until the panel title is clicked 5 times and the password is given (kept for this browser tab).
+    -->
+
+    <!-- ===== host ===== -->
+    <div id="host">
+      <div id="host-bar">
+        <span class="host-title">Wild Bounty Gold</span>
+        <span class="counter">
+          <button id="unit-minus" type="button" title="少開一個">−</button>
+          <span id="unit-count">1</span>
+          <button id="unit-plus" type="button" title="多開一個">+</button>
+        </span>
+        <span class="muted">每個區塊是一個版本的遊戲加上它自己的統計與模擬數據；拖曳區塊間的分隔線可調整寬度</span>
       </div>
-      <div id="unity-warning"> </div>
-      <div id="unity-footer">
-        <div id="unity-logo-title-footer"></div>
-        <div id="unity-fullscreen-button"></div>
-        <div id="unity-build-title">Wild Bounty Gold</div>
-      </div>
+      <div id="units"></div>
     </div>
+
+    <!-- ===== unit: game + statistics / simulation ===== -->
+    <div id="layout" class="sim-locked">
+      <div id="unit-spacer"></div>
+      <div id="game-area">
+      <div id="unity-container" class="unity-desktop">
+        <canvas id="unity-canvas" width=1280 height=720 tabindex="-1"></canvas>
+        <div id="unity-loading-bar">
+          <div id="unity-loading-title">Loading…</div>
+          <div id="unity-progress-bar-empty">
+            <div id="unity-progress-bar-full"></div>
+          </div>
+          <div id="unity-progress-info">
+            <span id="unity-progress-size"></span>
+            <span id="unity-progress-percent">0%</span>
+          </div>
+        </div>
+        <div id="unity-warning"> </div>
+        <div id="unity-footer">
+          <div id="unity-logo-title-footer"></div>
+          <div id="unity-fullscreen-button"></div>
+          <div id="unity-build-title">Wild Bounty Gold</div>
+        </div>
+      </div>
+
+      </div>
+
+      <div id="unit-divider" class="divider" title="拖曳調整遊戲與模擬數據的寬度；雙擊回到預設"></div>
+
+      <aside id="sim-panel" class="panel">
+        <div class="panel-head">
+          <span class="panel-title">Statistic</span>
+          <span class="panel-tools">
+            <span id="sim-mode" class="mode-label" title="跟著遊戲中的押注模式"></span>
+            <select id="sim-file"></select>
+            <button id="stats-reset" type="button">Reset</button>
+            <button id="sim-lock" type="button" title="隱藏模擬數據">Lock</button>
+          </span>
+        </div>
+        <form id="sim-unlock" class="unlock" hidden>
+          <input id="sim-password" type="password" autocomplete="off" placeholder="Password">
+          <button type="submit">OK</button>
+          <span id="sim-unlock-msg" class="muted"></span>
+        </form>
+        <div id="sim-compare"></div>
+        <div id="panel-divider" class="divider divider-h" title="拖曳調整統計與模擬文件的高度；雙擊回到預設"></div>
+        <pre id="sim-text" class="panel-body">Loading…</pre>
+      </aside>
+    </div>
+
     <script>
-      var canvas = document.querySelector("#unity-canvas");
+      var params = new URLSearchParams(location.search);
+      var isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      var isUnit = params.has("unit") || isMobile; // a phone gets the game alone
+      var GAME_ASPECT = 9 / 16; // the game is 1080 x 1920 (AspectRatioHandler / CanvasScaler)
+      var FOOTER_HEIGHT = 38;
+      document.body.classList.add(isUnit ? "unit" : "host");
+      if (isMobile) document.body.classList.add("mobile");
+      function $(selector) { return document.querySelector(selector); }
+      function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+      function parseMessage(text) { try { return JSON.parse(text); } catch (e) { return null; } }
 
-      function unityShowBanner(msg, type) {
-        var warningBanner = document.querySelector("#unity-warning");
-        function updateBannerVisibility() {
-          warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
+      if (isUnit) startUnit(); else startHost();
+
+      // ======================================================================================
+      // host: units side by side, each an iframe of <version>/index.html?unit=1
+      // ======================================================================================
+      function startHost() {
+        var MAX_UNITS = 3;
+        // this version's folder: .../<game>/<version>/index.html
+        var path = location.pathname.replace(/index\.html$/, "").replace(/\/$/, "");
+        var currentVersion = decodeURIComponent(path.substring(path.lastIndexOf("/") + 1)) || "current";
+        var versions = [{ name: currentVersion, latest: false }];
+        var startModes = ["NORMAL"];
+        var units = [];
+        var unitsBox = $("#units");
+
+        // the versions listed on the game's page (the cards linking to "<version>/"); alone when there is none
+        fetch("../", { cache: "no-cache" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (html) {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var found = [];
+          doc.querySelectorAll("a.card[href]").forEach(function (a) {
+            var href = a.getAttribute("href");
+            if (/^(\.\.|\/|[a-z]+:)/i.test(href)) return; // not a folder next to this one
+            var name = decodeURIComponent(href.replace(/\/(index\.html)?$/, ""));
+            if (name && !found.some(function (v) { return v.name === name; })) found.push({ name: name, latest: a.classList.contains("latest") });
+          });
+          if (!found.some(function (v) { return v.name === currentVersion; })) found.unshift({ name: currentVersion, latest: false });
+          if (found.length > 1 || html) versions = found;
+          units.forEach(fillUnitSelects);
+        }).catch(function () {});
+
+        function unitUrl(unit) {
+          var page = unit.version === currentVersion ? "index.html" : "../" + encodeURIComponent(unit.version) + "/index.html";
+          return page + "?unit=1&mode=" + encodeURIComponent(unit.mode);
         }
-        var div = document.createElement('div');
-        div.innerHTML = msg;
-        warningBanner.appendChild(div);
-        if (type == 'error') div.style = 'background: red; padding: 10px;';
-        else {
-          if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
-          setTimeout(function() {
-            warningBanner.removeChild(div);
-            updateBannerVisibility();
-          }, 5000);
+
+        function addUnit(version, mode) {
+          var unit = { version: version, mode: mode, root: el("div", "unit") };
+          var head = el("div", "unit-head");
+          unit.versionSelect = el("select");
+          unit.modeLabel = el("span", "mode-label", mode);
+          unit.versionSelect.title = "版本：遊戲與模擬數據一起切換";
+          unit.modeLabel.title = "遊戲中的押注模式（在遊戲裡切換）";
+          head.appendChild(unit.versionSelect);
+          head.appendChild(unit.modeLabel);
+          unit.root.appendChild(head);
+          unit.frame = el("iframe");
+          unit.frame.setAttribute("allow", "fullscreen; autoplay");
+          unit.root.appendChild(unit.frame);
+          unit.versionSelect.onchange = function () { unit.version = unit.versionSelect.value; reload(unit); };
+          units.push(unit);
+          fillUnitSelects(unit);
+          reload(unit);
         }
-        updateBannerVisibility();
-      }
-
-      var buildUrl = "Build";
-      var loaderUrl = buildUrl + "/Build.loader.js";
-      var config = {
-        arguments: [],
-        dataUrl: buildUrl + "/Build.data",
-        frameworkUrl: buildUrl + "/Build.framework.js",
-        codeUrl: buildUrl + "/Build.wasm",
-        streamingAssetsUrl: "StreamingAssets",
-        companyName: "5G-Games",
-        productName: "Wild Bounty Gold",
-        productVersion: "",
-        showBanner: unityShowBanner,
-      };
-
-      if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-        var meta = document.createElement('meta');
-        meta.name = 'viewport';
-        meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
-        document.getElementsByTagName('head')[0].appendChild(meta);
-        document.querySelector("#unity-container").className = "unity-mobile";
-        canvas.className = "unity-mobile";
-      } else {
-        canvas.style.width = "1280px";
-        canvas.style.height = "720px";
-      }
-
-      document.querySelector("#unity-loading-bar").style.display = "block";
-
-      // Total download size in bytes, written into this file by the post-build script
-      // (Assets/Editor/WebGLBuildSizePostprocess.cs). 0 / unreplaced => show percent only.
-      var TOTAL_BYTES = Number("54177734") || 0;
-      // Unity reports ~0..0.9 while downloading, the remainder is engine start-up.
-      var DOWNLOAD_PHASE = 0.9;
-
-      var elBar = document.querySelector("#unity-progress-bar-full");
-      var elTitle = document.querySelector("#unity-loading-title");
-      var elSize = document.querySelector("#unity-progress-size");
-      var elPercent = document.querySelector("#unity-progress-percent");
-      function fmtMB(bytes) { return (bytes / 1048576).toFixed(1); }
-
-      function updateProgress(progress) {
-        var dl = Math.min(progress / DOWNLOAD_PHASE, 1);
-        elBar.style.width = (100 * progress) + "%";
-        elPercent.textContent = Math.floor(100 * progress) + "%";
-        if (TOTAL_BYTES > 0) {
-          elSize.textContent = fmtMB(dl * TOTAL_BYTES) + " / " + fmtMB(TOTAL_BYTES) + " MB";
+        function reload(unit) { unit.frame.src = unitUrl(unit); writeUrl(); }
+        function fillUnitSelects(unit) {
+          fill(unit.versionSelect, versions.map(function (v) { return v.name; }), unit.version, function (n) {
+            var v = versions.find(function (x) { return x.name === n; });
+            return n + (n === currentVersion ? "（目前）" : "") + (v && v.latest ? "（最新）" : "");
+          });
         }
-        elTitle.textContent = dl < 1 ? "下載中…" : "初始化中…";
-      }
+        function fill(select, names, value, label) {
+          var list = names.indexOf(value) < 0 ? names.concat([value]) : names;
+          select.innerHTML = "";
+          list.forEach(function (n) { var o = el("option", null, label ? label(n) : n); o.value = n; select.appendChild(o); });
+          select.value = value;
+        }
+        function writeUrl() {
+          var value = units.map(function (u) { return u.version + ":" + u.mode; }).join(",");
+          history.replaceState(null, "", location.pathname + "?units=" + encodeURIComponent(value).replace(/%3A/g, ":").replace(/%2C/g, ","));
+        }
 
-      var script = document.createElement("script");
-      script.src = loaderUrl;
-      script.onload = () => {
-        createUnityInstance(canvas, config, updateProgress).then((unityInstance) => {
-          document.querySelector("#unity-loading-bar").style.display = "none";
-          document.querySelector("#unity-fullscreen-button").onclick = () => {
-            unityInstance.SetFullscreen(1);
+        // ---------- count: − / +, then the width is split evenly ----------
+        function setCount(count) {
+          count = Math.max(1, Math.min(MAX_UNITS, count));
+          while (units.length > count) { var u = units.pop(); u.frame.src = "about:blank"; unitsBox.removeChild(u.root); }
+          while (units.length < count) {
+            var last = units[units.length - 1];
+            // a new unit: the same version, the next start mode
+            addUnit(last ? last.version : currentVersion, startModes[units.length % startModes.length]);
+          }
+          units.forEach(function (u) { u.share = 1 / units.length; });
+          arrange();
+          writeUrl();
+        }
+        // units and the lines between them, in order; a unit already shown is never moved (a moved iframe reloads its game)
+        function arrange() {
+          unitsBox.querySelectorAll(".divider").forEach(function (d) { unitsBox.removeChild(d); });
+          units.forEach(function (u, i) {
+            if (!u.root.parentNode) unitsBox.appendChild(u.root);
+            if (i > 0) unitsBox.insertBefore(makeDivider(i), u.root);
+            u.root.style.flex = u.share + " 1 0";
+          });
+          units.forEach(tellLayout);
+          $("#unit-count").textContent = units.length;
+          $("#unit-minus").disabled = units.length <= 1;
+          $("#unit-plus").disabled = units.length >= MAX_UNITS;
+        }
+        // drag the line between unit i-1 and unit i: their shares change, the others stay
+        function makeDivider(i) {
+          var line = el("div", "divider");
+          line.onpointerdown = function (e) {
+            e.preventDefault();
+            line.setPointerCapture(e.pointerId);
+            document.body.classList.add("dragging"); // iframes would swallow the pointer
+            var left = units[i - 1], right = units[i];
+            var startX = e.clientX, pair = left.share + right.share;
+            var pairWidth = left.root.offsetWidth + right.root.offsetWidth;
+            var startLeft = left.root.offsetWidth;
+            line.onpointermove = function (m) {
+              var w = Math.max(160, Math.min(pairWidth - 160, startLeft + m.clientX - startX));
+              left.share = pair * w / pairWidth;
+              right.share = pair - left.share;
+              left.root.style.flex = left.share + " 1 0";
+              right.root.style.flex = right.share + " 1 0";
+            };
+            line.onpointerup = function () {
+              line.onpointermove = line.onpointerup = null;
+              document.body.classList.remove("dragging");
+            };
           };
-        }).catch((message) => {
-          alert(message);
-        });
-      };
+          line.ondblclick = function () { setCount(units.length); }; // back to an even split
+          return line;
+        }
 
-      document.body.appendChild(script);
+        // a unit alone shows its game in the middle of the page
+        function tellLayout(unit) {
+          if (unit.frame.contentWindow) unit.frame.contentWindow.postMessage({ webPanelHost: { centered: units.length === 1 } }, "*");
+        }
+
+        // a unit asking for its layout once loaded; the start modes come from the first game that is ready
+        window.addEventListener("message", function (e) {
+          if (e.data && e.data.webPanelUnit === "hello") {
+            var unit = units.find(function (u) { return u.frame.contentWindow === e.source; });
+            if (unit) tellLayout(unit);
+            return;
+          }
+          var msg = e.data && typeof e.data.webPanel === "string" ? parseMessage(e.data.webPanel) : null;
+          var from = units.find(function (u) { return u.frame.contentWindow === e.source; });
+          if (!msg) return;
+          if (msg.type === "ready") {
+            var names = msg.modes.filter(function (m) { return m.start; }).map(function (m) { return m.name; });
+            if (names.length && names.join() !== startModes.join()) { startModes = names; units.forEach(fillUnitSelects); }
+          } else if (msg.type === "mode" && from && startModes.indexOf(msg.mode) >= 0) {
+            // the mode picked in the game shows on the unit's head
+            from.mode = msg.mode;
+            from.modeLabel.textContent = msg.mode;
+            writeUrl();
+          }
+        });
+
+        $("#unit-minus").onclick = function () { setCount(units.length - 1); };
+        $("#unit-plus").onclick = function () { setCount(units.length + 1); };
+
+        // ?units=20261202:NORMAL,20261127:EXTRA, or one unit of this version
+        var saved = (params.get("units") || "").split(",").filter(Boolean).slice(0, MAX_UNITS);
+        if (saved.length === 0) saved = [currentVersion + ":" + (params.get("mode") || "NORMAL")];
+        saved.forEach(function (s) {
+          var colon = s.lastIndexOf(":");
+          addUnit(colon > 0 ? s.substring(0, colon) : currentVersion, colon > 0 ? s.substring(colon + 1) : s);
+        });
+        units.forEach(function (u) { u.share = 1 / units.length; });
+        arrange();
+        writeUrl();
+      }
+
+      // ======================================================================================
+      // unit: the game and its live statistics against the simulation results of this version
+      // ======================================================================================
+      function startUnit() {
+        // ---------- formatting ----------
+        var moneyDivisor = 1;
+        function fmtInt(n) { return Math.round(n).toLocaleString("en-US"); }
+        function fmtMoney(n) { return (n / moneyDivisor).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+        function fmtPct(n) { return isFinite(n) ? n.toFixed(2) + "%" : "-"; }
+        function fmtNum(n, d) { return isFinite(n) ? n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "-"; }
+
+        // ---------- live statistics: one record per math bet mode (keyed by its index), cheat rounds kept apart ----------
+        // parts*: the rounds whose base game / free game split is known (not a player-chosen free game)
+        function newRecord() { return { spins: 0, bet: 0, win: 0, hits: 0, maxMul: 0, fg: 0, fgMulSum: 0, fgKnown: 0,
+                                         partsSpins: 0, partsBet: 0, bgWin: 0, fgWin: 0, bgHits: 0, fs: 0, fsHits: 0, cheat: 0 }; }
+        function addSpin(msg) {
+          var r = stats[msg.index] || (stats[msg.index] = newRecord());
+          if (msg.cheat) { r.cheat++; return; }
+          r.spins++;
+          r.bet += msg.bet;
+          r.win += msg.win;
+          if (msg.win > 0) r.hits++;
+          if (msg.bet > 0) r.maxMul = Math.max(r.maxMul, msg.win / msg.bet);
+          if (msg.bgWin >= 0) {
+            r.partsSpins++;
+            r.partsBet += msg.bet;
+            r.bgWin += msg.bgWin;
+            r.fgWin += msg.fgWin;
+            if (msg.bgWin > 0) r.bgHits++;
+            r.fs += msg.fs || 0;
+            r.fsHits += msg.fsHits || 0;
+          }
+          if (msg.fg) {
+            r.fg++;
+            if (msg.fgWin >= 0 && msg.bet > 0) { r.fgMulSum += msg.fgWin / msg.bet; r.fgKnown++; }
+          }
+        }
+
+        // ---------- simulation results: SimulationData.bin, decrypted -> folders "<math bet mode index>_<Name>" ----------
+        var simIndex = null;  // null while locked
+        var simFiles = {};    // "folder/file" -> text
+        var simCache = {};    // "folder/file" -> { text, table }
+        function simFolder(modeIndex) {
+          return (simIndex || []).find(function (f) { return f.folder.split("_")[0] === String(modeIndex); });
+        }
+        // the main result of a math: "<math>_<date>_<count>.txt", the newest one
+        function simMainFile(folder, math) {
+          if (!folder) return null;
+          var files = folder.files.filter(function (f) { return f.indexOf(math + "_") === 0; });
+          if (files.length === 0) files = folder.files.filter(function (f) { return /^\d/.test(f); }); // a math result, not a BG1_ / FG1_ part
+          if (files.length === 0) files = folder.files;
+          return files[files.length - 1];
+        }
+        function simUrl(folder, file) { return folder.folder + "/" + file; }
+        // the summary table at the top of a result: "DATA_SET  ALL  BG  FG  FS" then one row per measure
+        function parseSim(text) {
+          var lines = text.split(/\r?\n/), table = {}, columns = null;
+          for (var i = 0; i < lines.length; i++) {
+            var parts = lines[i].trim().split(/\s+/);
+            if (!columns) { if (parts[0] === "DATA_SET") columns = parts.slice(1); continue; }
+            if (parts.length < 2 || parts[0] === "") break;
+            var row = {};
+            columns.forEach(function (c, j) { row[c] = toNumber(parts[j + 1]); });
+            table[parts[0]] = row;
+          }
+          return table;
+        }
+        function toNumber(v) {
+          if (v == null || v === "N/A") return NaN;
+          if (v === "∞") return Infinity;
+          return parseFloat(v.replace(/[,%±]/g, ""));
+        }
+        function loadSim(url) {
+          if (!simCache[url] && simFiles[url] != null) simCache[url] = { text: simFiles[url], table: parseSim(simFiles[url]) };
+          return simCache[url];
+        }
+
+        // "WPS1" | iterations (4, big endian) | salt (16) | iv (16) | AES-256-CBC(gzip(json)) | HMAC-SHA256 (32),
+        // keys from PBKDF2-HMAC-SHA256 of the password (see WebGLSimulationDataPostprocess.cs)
+        function decryptSim(password) {
+          if (!window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") return Promise.reject(new Error("needs https"));
+          return fetch("SimulationData.bin", { cache: "no-cache" }).then(function (r) {
+            if (!r.ok) throw new Error("no data");
+            return r.arrayBuffer();
+          }).then(function (buffer) {
+            var b = new Uint8Array(buffer);
+            if (b.length < 88 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== "WPS1") throw new Error("no data");
+            var iterations = ((b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7]) >>> 0;
+            var salt = b.slice(8, 24), iv = b.slice(24, 40), signed = b.slice(0, b.length - 32), mac = b.slice(b.length - 32);
+            return crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]).then(function (key) {
+              return crypto.subtle.deriveBits({ name: "PBKDF2", salt: salt, iterations: iterations, hash: "SHA-256" }, key, 512);
+            }).then(function (bits) {
+              return crypto.subtle.importKey("raw", bits.slice(32), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]).then(function (macKey) {
+                return crypto.subtle.verify("HMAC", macKey, mac, signed);
+              }).then(function (ok) {
+                if (!ok) throw new Error("wrong password");
+                return crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-CBC", false, ["decrypt"]);
+              });
+            }).then(function (aesKey) {
+              return crypto.subtle.decrypt({ name: "AES-CBC", iv: iv }, aesKey, b.slice(40, b.length - 32));
+            }).then(function (zipped) {
+              return new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+            });
+          });
+        }
+        function simValue(table, row, column) { return table && table[row] ? table[row][column] : NaN; }
+
+        // ---------- the panel ----------
+        var stats = {};
+        var selectedMode = null;   // math bet mode index shown: always the game's (its bet mode, or the feature it bought)
+        var modeNames = {};        // math bet mode index -> name
+        var shownUrl = null;
+        var currentMath = null;
+
+        function fillFiles(file) {
+          var select = $("#sim-file");
+          var folder = simFolder(selectedMode);
+          $("#sim-mode").textContent = folder ? folder.folder : (modeNames[selectedMode] || "");
+          select.innerHTML = "";
+          shownUrl = null;
+          if (!folder) { showText(simIndex ? "No data（build 時 Simulator/SimulationData 底下沒有這個模式的結果）" : ""); renderCompare(); return; }
+          folder.files.forEach(function (f) { var o = el("option", null, f); o.value = f; select.appendChild(o); });
+          select.value = file || simMainFile(folder, currentMath || "");
+          showFile();
+        }
+        function showFile() {
+          var folder = simFolder(selectedMode);
+          var file = $("#sim-file").value;
+          if (!folder || !file) return;
+          var url = simUrl(folder, file);
+          if (url === shownUrl) { renderCompare(); return; }
+          shownUrl = url;
+          var sim = loadSim(url);
+          showText(sim ? sim.text : "讀不到 " + file);
+          renderCompare();
+        }
+        function showText(text) {
+          var pre = $("#sim-text");
+          pre.textContent = text;
+          pre.scrollTop = 0;
+        }
+        // live vs simulated; the RTP range is where the live RTP is expected after this many rounds (95%, from the simulated standard deviation)
+        function renderCompare() {
+          var sim = simIndex && shownUrl ? simCache[shownUrl] : null;
+          var table = sim ? sim.table : null;
+          var r = stats[selectedMode] || newRecord();
+          var rtp = r.bet > 0 ? 100 * r.win / r.bet : NaN;
+          var sd = simValue(table, "Standard_Deviation", "ALL");
+          var simRtp = simValue(table, "Distribution_RTP", "ALL");
+          var band = r.spins > 0 && isFinite(sd) ? 196 * sd / Math.sqrt(r.spins) : NaN;
+          var rows = [
+            ["Round", fmtInt(r.spins), fmtInt(simValue(table, "Entry_count", "ALL"))],
+            ["TotalWin / TotalBet", fmtMoney(r.bet) + " / " + fmtMoney(r.win), ""],
+            ["NetWin", fmtMoney(r.win - r.bet), ""],
+            ["RTP_95%_CI", isFinite(band) ? fmtPct(simRtp - band) + " ~ " + fmtPct(simRtp + band) : "-", ""],
+            ["TotalRTP", fmtPct(rtp), fmtPct(simRtp)],
+            ["Base RTP", fmtPct(r.partsBet > 0 ? 100 * r.bgWin / r.partsBet : NaN), fmtPct(simValue(table, "Distribution_RTP", "BG"))],
+            ["Free RTP", fmtPct(r.partsBet > 0 ? 100 * r.fgWin / r.partsBet : NaN), fmtPct(simValue(table, "Distribution_RTP", "FG"))],
+            ["TotalHits", fmtPct(r.spins > 0 ? 100 * r.hits / r.spins : NaN), fmtPct(simValue(table, "Win_Rate", "ALL"))],
+            ["Free Hits", fmtPct(r.fs > 0 ? 100 * r.fsHits / r.fs : NaN), fmtPct(simValue(table, "Win_Rate", "FS"))],
+            ["MaxWinX", fmtNum(r.maxMul, 2), fmtNum(simValue(table, "Higest_win", "ALL"), 2)],
+            ["FG Trigger", fmtInt(r.fg), ""],
+            ["FG Rate", fmtNum(r.fg > 0 ? r.spins / r.fg : NaN, 1), fmtNum(simValue(table, "Trigger_rate_1_in", "FG"), 1)],
+            ["FG AvgPay", fmtNum(r.fgKnown > 0 ? r.fgMulSum / r.fgKnown : NaN, 2), fmtNum(simValue(table, "Mean_win", "FG"), 2)]
+          ];
+          if (r.cheat > 0) rows.push(["CheatRound (NotCount)", fmtInt(r.cheat), ""]);
+          var columns = simIndex ? 3 : 2; // locked: the live column alone
+          if (!simIndex) rows = rows.filter(function (row) { return row[0] !== "RTP_95%_CI"; });
+
+          var t = el("table", "compare");
+          var hr = el("tr");
+          ["", "RealTime", "Simulation"].slice(0, columns).forEach(function (h, i) { hr.appendChild(el("th", i > 0 ? "num" : null, h)); });
+          t.appendChild(hr);
+          rows.forEach(function (row) {
+            var tr = el("tr");
+            row.slice(0, columns).forEach(function (c, i) { tr.appendChild(el(i === 0 ? "th" : "td", null, c)); });
+            t.appendChild(tr);
+          });
+          var box = $("#sim-compare");
+          box.innerHTML = "";
+          box.appendChild(t);
+        }
+
+        // the mode follows the game; any file of that mode can be picked
+        function showMode(index, math, name) {
+          if (math) currentMath = math;
+          if (name) modeNames[index] = name;
+          if (String(index) === String(selectedMode)) { renderCompare(); return; }
+          selectedMode = String(index);
+          fillFiles(null);
+        }
+        $("#sim-file").onchange = showFile;
+
+        // the line between the statistics and the result text: drag for the statistics' height, double click for its own height
+        var panelLine = $("#panel-divider"), compare = $("#sim-compare");
+        panelLine.onpointerdown = function (e) {
+          e.preventDefault();
+          panelLine.setPointerCapture(e.pointerId);
+          document.body.classList.add("dragging-h");
+          var startY = e.clientY, startHeight = compare.offsetHeight;
+          var maxHeight = $("#sim-panel").clientHeight - panelLine.offsetHeight - 60;
+          panelLine.onpointermove = function (m) {
+            compare.style.height = Math.max(0, Math.min(maxHeight, startHeight + m.clientY - startY)) + "px";
+          };
+          panelLine.onpointerup = function () {
+            panelLine.onpointermove = panelLine.onpointerup = null;
+            document.body.classList.remove("dragging-h");
+          };
+        };
+        panelLine.ondblclick = function () { compare.style.height = ""; };
+        $("#stats-reset").onclick = function () { stats = {}; renderCompare(); };
+
+        // ---------- locked / unlocked: the password is kept for this browser tab, shared by the units of the host ----------
+        var PASSWORD_KEY = "webPanel.simulation";
+        function storage(value) {
+          try {
+            if (value === undefined) return sessionStorage.getItem(PASSWORD_KEY);
+            if (value === null) sessionStorage.removeItem(PASSWORD_KEY); else sessionStorage.setItem(PASSWORD_KEY, value);
+          } catch (e) { return null; }
+        }
+        function unlock(password, quiet) {
+          var msg = $("#sim-unlock-msg");
+          if (!quiet) msg.textContent = "解密中…";
+          return decryptSim(password).then(function (data) {
+            simIndex = data.index || [];
+            simFiles = data.files || {};
+            simCache = {};
+            if (selectedMode == null && simIndex.length) selectedMode = simIndex[0].folder.split("_")[0]; // until the game reports its mode
+            storage(password);
+            $("#layout").classList.remove("sim-locked");
+            $("#sim-unlock").hidden = true;
+            $("#sim-password").value = "";
+            msg.textContent = "";
+            fillFiles(null);
+          }, function (err) {
+            if (quiet) return;
+            msg.textContent = err.message === "wrong password" ? "密碼錯誤" : err.message === "no data" ? "這個版本沒有模擬數據" : "需要 https 才能解密";
+          });
+        }
+        function lock() {
+          simIndex = null;
+          simFiles = {};
+          simCache = {};
+          storage(null);
+          $("#layout").classList.add("sim-locked");
+          fillFiles(null);
+        }
+        // the hidden way in: click the panel title 5 times
+        var clicks = [];
+        $(".panel-title").onclick = function () {
+          var now = Date.now();
+          clicks = clicks.filter(function (t) { return now - t < 2000; }).concat([now]);
+          if (clicks.length < 5 || simIndex) return;
+          clicks = [];
+          var form = $("#sim-unlock");
+          form.hidden = !form.hidden;
+          $("#sim-unlock-msg").textContent = "";
+          if (!form.hidden) $("#sim-password").focus();
+        };
+        $("#sim-unlock").onsubmit = function (e) {
+          e.preventDefault();
+          var password = $("#sim-password").value;
+          if (password) unlock(password, false);
+        };
+        $("#sim-password").onkeydown = function (e) { if (e.key === "Escape") $("#sim-unlock").hidden = true; };
+        $("#sim-lock").onclick = lock;
+        // another unit of this tab unlocked or locked
+        window.addEventListener("storage", function (e) {
+          if (e.key !== PASSWORD_KEY) return;
+          if (e.newValue && !simIndex) unlock(e.newValue, true);
+          else if (!e.newValue && simIndex) lock();
+        });
+        var savedPassword = storage();
+        if (savedPassword) unlock(savedPassword, true);
+        fillFiles(null);
+
+        // messages of the game (WebPanel.jslib calls this directly)
+        window.webPanel = {
+          receive: function (text) {
+            var msg = parseMessage(text);
+            if (!msg) return;
+            if (msg.type === "ready") {
+              moneyDivisor = msg.moneyDivisor || 1;
+              currentMath = msg.math;
+              (msg.modes || []).forEach(function (m) { modeNames[m.index] = m.name; });
+              fillFiles($("#sim-file").value || null);
+            } else if (msg.type === "mode") {
+              showMode(msg.index, null, msg.mode);
+            } else if (msg.type === "spin") {
+              addSpin(msg);
+              showMode(msg.index, msg.math, msg.mode); // a bought feature shows its own mode until the game switches back
+            }
+          }
+        };
+
+        startGame();
+      }
+
+      // ======================================================================================
+      // the game: 9:16, as tall as the unit allows
+      // ======================================================================================
+      function startGame() {
+        var canvas = $("#unity-canvas");
+        var container = $("#unity-container");
+
+        // The line between the game and the panel sets the panel's width (double click: back to the default); the game takes
+        // the rest, as big as it fits (9:16, up to the unit's height), at the left of its room (centered: in its middle). The panel can shrink to nothing.
+        // Centered (the host shows this unit alone): an empty side as wide as the panel keeps the game in the middle of the page.
+        var PANEL_MIN = 300, GAME_MIN = 160, CHROME = 40; // CHROME: paddings, gaps and the line
+        var panelWidth = null; // set by dragging, null = the default
+        var centered = false;
+        var panel = $("#sim-panel"), spacer = $("#unit-spacer");
+        function layoutGame() {
+          if (isMobile) return;
+          var sides = centered ? 2 : 1;
+          var room = window.innerWidth - CHROME * sides;
+          var tallest = Math.floor((window.innerHeight - FOOTER_HEIGHT - 16) * GAME_ASPECT);
+          var width = panelWidth;
+          if (width == null) {
+            // default: the game as tall as the unit, unless the panel would get less than PANEL_MIN (the game keeps 55% / 40%)
+            var game = Math.min(tallest, Math.max(room - PANEL_MIN * sides, room * (centered ? 0.4 : 0.55)));
+            width = (room - game) / sides;
+          }
+          width = Math.floor(Math.max(0, Math.min(width, (room - GAME_MIN) / sides)));
+          panel.style.flex = spacer.style.flex = "0 0 " + width + "px";
+          panel.style.display = width < 24 ? "none" : "";
+          var gameWidth = Math.floor(Math.max(GAME_MIN, Math.min(tallest, room - width * sides)));
+          canvas.style.width = gameWidth + "px";
+          canvas.style.height = Math.floor(gameWidth / GAME_ASPECT) + "px";
+        }
+        window.addEventListener("resize", layoutGame);
+
+        var line = $("#unit-divider");
+        line.onpointerdown = function (e) {
+          e.preventDefault();
+          line.setPointerCapture(e.pointerId);
+          document.body.classList.add("dragging");
+          var startX = e.clientX, startWidth = panel.style.display === "none" ? 0 : panel.offsetWidth;
+          line.onpointermove = function (m) {
+            panelWidth = startWidth - (m.clientX - startX);
+            layoutGame();
+          };
+          line.onpointerup = function () {
+            line.onpointermove = line.onpointerup = null;
+            document.body.classList.remove("dragging");
+          };
+        };
+        line.ondblclick = function () { panelWidth = null; layoutGame(); };
+
+        // the host says whether this unit is alone; ask once loaded
+        window.addEventListener("message", function (e) {
+          var host = e.data && e.data.webPanelHost;
+          if (!host || typeof host.centered !== "boolean" || host.centered === centered) return;
+          centered = host.centered;
+          document.body.classList.toggle("centered", centered);
+          layoutGame();
+        });
+        if (window.parent !== window) window.parent.postMessage({ webPanelUnit: "hello" }, "*");
+
+        function unityShowBanner(msg, type) {
+          var warningBanner = $("#unity-warning");
+          function updateBannerVisibility() {
+            warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
+          }
+          var div = document.createElement('div');
+          div.innerHTML = msg;
+          warningBanner.appendChild(div);
+          if (type == 'error') div.style = 'background: red; padding: 10px;';
+          else {
+            if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
+            setTimeout(function() {
+              warningBanner.removeChild(div);
+              updateBannerVisibility();
+            }, 5000);
+          }
+          updateBannerVisibility();
+        }
+
+        var buildUrl = "Build";
+        var loaderUrl = buildUrl + "/Build.loader.js";
+        var config = {
+          arguments: [],
+          dataUrl: buildUrl + "/Build.data",
+          frameworkUrl: buildUrl + "/Build.framework.js",
+          codeUrl: buildUrl + "/Build.wasm",
+          streamingAssetsUrl: "StreamingAssets",
+          companyName: "5G-Games",
+          productName: "Wild Bounty Gold",
+          productVersion: "",
+          showBanner: unityShowBanner,
+        };
+
+        if (isMobile) {
+          var meta = document.createElement('meta');
+          meta.name = 'viewport';
+          meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
+          document.getElementsByTagName('head')[0].appendChild(meta);
+          container.className = "unity-mobile";
+          canvas.className = "unity-mobile";
+        }
+        layoutGame();
+
+        $("#unity-loading-bar").style.display = "block";
+
+        // Total download size in bytes, written into this file by the post-build script
+        // (Assets/Editor/WebGLBuildSizePostprocess.cs). 0 / unreplaced => show percent only.
+        var TOTAL_BYTES = Number("54177734") || 0;
+        // Unity reports ~0..0.9 while downloading, the remainder is engine start-up.
+        var DOWNLOAD_PHASE = 0.9;
+
+        var elBar = $("#unity-progress-bar-full");
+        var elTitle = $("#unity-loading-title");
+        var elSize = $("#unity-progress-size");
+        var elPercent = $("#unity-progress-percent");
+        function fmtMB(bytes) { return (bytes / 1048576).toFixed(1); }
+
+        function updateProgress(progress) {
+          var dl = Math.min(progress / DOWNLOAD_PHASE, 1);
+          elBar.style.width = (100 * progress) + "%";
+          elPercent.textContent = Math.floor(100 * progress) + "%";
+          if (TOTAL_BYTES > 0) {
+            elSize.textContent = fmtMB(dl * TOTAL_BYTES) + " / " + fmtMB(TOTAL_BYTES) + " MB";
+          }
+          elTitle.textContent = dl < 1 ? "下載中…" : "初始化中…";
+        }
+
+        var script = document.createElement("script");
+        script.src = loaderUrl;
+        script.onload = () => {
+          createUnityInstance(canvas, config, updateProgress).then((unityInstance) => {
+            $("#unity-loading-bar").style.display = "none";
+            $("#unity-fullscreen-button").onclick = () => {
+              unityInstance.SetFullscreen(1);
+            };
+          }).catch((message) => {
+            alert(message);
+          });
+        };
+
+        document.body.appendChild(script);
+      }
     </script>
   </body>
 </html>
