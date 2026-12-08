@@ -10,7 +10,7 @@
 html, body { height: 100% }
 body { padding: 0; margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); overflow: hidden }
 
-/* ---------- unit: game | statistics + simulation ---------- */
+/* ---------- unit: game | statistics ---------- */
 #layout { display: none; gap: 10px; height: 100vh; padding: 8px; box-sizing: border-box; align-items: flex-start }
 body.unit #layout { display: flex }
 #unit-spacer { display: none; flex: 1 1 0; margin-right: 16px }
@@ -25,8 +25,6 @@ body.centered #game-area { justify-content: center } /* a unit alone: the game s
 .panel-tools select { flex: 0 1 auto; min-width: 40px; text-overflow: ellipsis }
 .panel-tools button { flex: 0 0 auto }
 .mode-label { display: inline-block; padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; color: var(--text); background: #262930; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0 }
-.panel-body { flex: 1 1 auto; overflow: auto; margin: 0; padding: 10px }
-.empty { color: var(--muted); font-size: 13px }
 button, select { background: #2b2e36; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: 12px var(--font); cursor: pointer; max-width: 100% }
 button:hover, select:hover { border-color: var(--accent) }
 a { color: var(--accent); font-size: 12px }
@@ -35,17 +33,7 @@ table.compare { width: 100%; border-collapse: collapse; font-size: 13px; font-va
 table.compare th, table.compare td { padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap }
 table.compare th { text-align: left; font-weight: normal; color: var(--muted) }
 table.compare td, table.compare th.num { text-align: right }
-#sim-compare { padding: 8px 10px; overflow: auto; flex: 0 0 auto; box-sizing: border-box }
-.divider.divider-h { flex: 0 0 6px; cursor: row-resize }
-body.dragging-h { cursor: row-resize; user-select: none }
-#sim-text { font: 12px/1.45 Consolas, "Courier New", monospace; white-space: pre; color: #cfd2da }
-/* locked: the live statistics alone, the simulation results hidden */
-.sim-locked #sim-file, .sim-locked #sim-lock, .sim-locked #panel-divider, .sim-locked #sim-text { display: none }
-.sim-locked #sim-compare { flex: 1 1 auto; height: auto !important }
-.unlock { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line) }
-.unlock[hidden] { display: none }
-.unlock input.masked { -webkit-text-security: disc } /* dots without a password field */
-.unlock input { flex: 0 1 160px; min-width: 60px; background: #2b2e36; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: 12px var(--font) }
+#stats-table { padding: 8px 10px; overflow: auto; flex: 1 1 auto; box-sizing: border-box }
 
 /* ---------- the game ---------- */
 #unity-container { position: relative; flex: 0 0 auto }

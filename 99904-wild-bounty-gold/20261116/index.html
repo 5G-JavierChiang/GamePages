@@ -14,11 +14,8 @@
         index.html                          the host: 1-4 units side by side (− / + to add, drag the lines between them),
                                             each unit a version of its own, its bet mode (changed in the game) shown; kept in the URL as
                                             ?units=20261202:NORMAL,20261127:EXTRA
-        index.html?unit=1&mode=EXTRA        one unit: the game and, next to it, its live statistics; unlocked, also the simulation
-                                            results of that same version (SimulationData.bin of this folder)
-      The game reports to the page through Assets/Plugins/WebGL/WebPanel.jslib (WebPanel.cs). The simulation results are
-      confidential: encrypted with a password into SimulationData.bin by Assets/Editor/WebGLSimulationDataPostprocess.cs.
-      They stay hidden until the panel title is clicked 5 times and the password is given (kept for this browser tab).
+        index.html?unit=1&mode=EXTRA        one unit: the game and, next to it, its live statistics
+      The game reports to the page through Assets/Plugins/WebGL/WebPanel.jslib (WebPanel.cs).
     -->
 
     <!-- ===== host ===== -->
@@ -30,13 +27,13 @@
           <span id="unit-count">1</span>
           <button id="unit-plus" type="button" title="多開一個">+</button>
         </span>
-        <span class="muted">每個區塊是一個版本的遊戲加上它自己的統計與模擬數據；拖曳區塊間的分隔線可調整寬度</span>
+        <span class="muted">每個區塊是一個版本的遊戲加上它自己的即時統計；拖曳區塊間的分隔線可調整寬度</span>
       </div>
       <div id="units"></div>
     </div>
 
-    <!-- ===== unit: game + statistics / simulation ===== -->
-    <div id="layout" class="sim-locked">
+    <!-- ===== unit: game + statistics ===== -->
+    <div id="layout">
       <div id="unit-spacer"></div>
       <div id="game-area">
       <div id="unity-container" class="unity-desktop">
@@ -61,27 +58,17 @@
 
       </div>
 
-      <div id="unit-divider" class="divider" title="拖曳調整遊戲與模擬數據的寬度；雙擊回到預設"></div>
+      <div id="unit-divider" class="divider" title="拖曳調整遊戲與統計的寬度；雙擊回到預設"></div>
 
-      <aside id="sim-panel" class="panel">
+      <aside id="stats-panel" class="panel">
         <div class="panel-head">
           <span class="panel-title">Statistic</span>
           <span class="panel-tools">
-            <select id="sim-mode" title="看哪個模式的數據；遊戲切換模式時會跟著切換（▶ 是遊戲目前的模式）"></select>
-            <select id="sim-file"></select>
+            <select id="stats-mode" title="看哪個模式的統計；遊戲切換模式時會跟著切換（▶ 是遊戲目前的模式）"></select>
             <button id="stats-reset" type="button">Reset</button>
-            <button id="sim-lock" type="button" title="隱藏模擬數據">Lock</button>
           </span>
         </div>
-        <!-- not a form / password field: the browser does not offer to save the password (the dots come from style.css) -->
-        <div id="sim-unlock" class="unlock" hidden>
-          <input id="sim-password" type="text" class="masked" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Password">
-          <button id="sim-unlock-ok" type="button">OK</button>
-          <span id="sim-unlock-msg" class="muted"></span>
-        </div>
-        <div id="sim-compare"></div>
-        <div id="panel-divider" class="divider divider-h" title="拖曳調整統計與模擬文件的高度；雙擊回到預設"></div>
-        <pre id="sim-text" class="panel-body">Loading…</pre>
+        <div id="stats-table"></div>
       </aside>
     </div>
 
@@ -137,7 +124,7 @@
           var head = el("div", "unit-head");
           unit.versionSelect = el("select");
           unit.modeLabel = el("span", "mode-label", mode);
-          unit.versionSelect.title = "版本：遊戲與模擬數據一起切換";
+          unit.versionSelect.title = "版本";
           unit.modeLabel.title = "遊戲中的押注模式（在遊戲裡切換）";
           head.appendChild(unit.versionSelect);
           head.appendChild(unit.modeLabel);
@@ -263,7 +250,7 @@
       }
 
       // ======================================================================================
-      // unit: the game and its live statistics against the simulation results of this version
+      // unit: the game and its live statistics
       // ======================================================================================
       function startUnit() {
         // ---------- formatting ----------
@@ -276,7 +263,7 @@
         // ---------- live statistics: one record per math bet mode (keyed by its index), cheat rounds kept apart ----------
         // parts*: the rounds whose base game / free game split is known (not a player-chosen free game)
         function newRecord() { return { spins: 0, bet: 0, win: 0, hits: 0, maxMul: 0, fg: 0, fgMulSum: 0, fgKnown: 0,
-                                         partsSpins: 0, partsBet: 0, bgWin: 0, fgWin: 0, bgHits: 0, fs: 0, fsHits: 0, cheat: 0 }; }
+                                         partsSpins: 0, partsBet: 0, bgWin: 0, fgWin: 0, fs: 0, fsHits: 0, cheat: 0 }; }
         function addSpin(msg) {
           var r = stats[msg.index] || (stats[msg.index] = newRecord());
           if (msg.cheat) { r.cheat++; return; }
@@ -290,7 +277,6 @@
             r.partsBet += msg.bet;
             r.bgWin += msg.bgWin;
             r.fgWin += msg.fgWin;
-            if (msg.bgWin > 0) r.bgHits++;
             r.fs += msg.fs || 0;
             r.fsHits += msg.fsHits || 0;
           }
@@ -300,277 +286,74 @@
           }
         }
 
-        // ---------- simulation results: SimulationData.bin, decrypted -> folders "<math bet mode index>_<Name>" ----------
-        var simIndex = null;  // null while locked
-        var simFiles = {};    // "folder/file" -> text
-        var simCache = {};    // "folder/file" -> { text, table }
-        function simFolder(modeIndex) {
-          return (simIndex || []).find(function (f) { return f.folder.split("_")[0] === String(modeIndex); });
-        }
-        // the main result of a math: "<math>_<date>_<count>.txt", the newest one
-        function simMainFile(folder, math) {
-          if (!folder) return null;
-          var files = folder.files.filter(function (f) { return f.indexOf(math + "_") === 0; });
-          if (files.length === 0) files = folder.files.filter(function (f) { return /^\d/.test(f); }); // a math result, not a BG1_ / FG1_ part
-          if (files.length === 0) files = folder.files;
-          return files[files.length - 1];
-        }
-        function simUrl(folder, file) { return folder.folder + "/" + file; }
-        // the summary table at the top of a result: "DATA_SET  ALL  BG  FG  FS" then one row per measure
-        function parseSim(text) {
-          var lines = text.split(/\r?\n/), table = {}, columns = null;
-          for (var i = 0; i < lines.length; i++) {
-            var parts = lines[i].trim().split(/\s+/);
-            if (!columns) { if (parts[0] === "DATA_SET") columns = parts.slice(1); continue; }
-            if (parts.length < 2 || parts[0] === "") break;
-            var row = {};
-            columns.forEach(function (c, j) { row[c] = toNumber(parts[j + 1]); });
-            table[parts[0]] = row;
-          }
-          return table;
-        }
-        function toNumber(v) {
-          if (v == null || v === "N/A") return NaN;
-          if (v === "∞") return Infinity;
-          return parseFloat(v.replace(/[,%±]/g, ""));
-        }
-        function loadSim(url) {
-          if (!simCache[url] && simFiles[url] != null) simCache[url] = { text: simFiles[url], table: parseSim(simFiles[url]) };
-          return simCache[url];
-        }
-
-        // "WPS1" | iterations (4, big endian) | salt (16) | iv (16) | AES-256-CBC(gzip(json)) | HMAC-SHA256 (32),
-        // keys from PBKDF2-HMAC-SHA256 of the password (see WebGLSimulationDataPostprocess.cs)
-        function decryptSim(password) {
-          if (!window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") return Promise.reject(new Error("needs https"));
-          return fetch("SimulationData.bin", { cache: "no-cache" }).then(function (r) {
-            if (!r.ok) throw new Error("no data");
-            return r.arrayBuffer();
-          }).then(function (buffer) {
-            var b = new Uint8Array(buffer);
-            if (b.length < 88 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== "WPS1") throw new Error("no data");
-            var iterations = ((b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7]) >>> 0;
-            var salt = b.slice(8, 24), iv = b.slice(24, 40), signed = b.slice(0, b.length - 32), mac = b.slice(b.length - 32);
-            return crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]).then(function (key) {
-              return crypto.subtle.deriveBits({ name: "PBKDF2", salt: salt, iterations: iterations, hash: "SHA-256" }, key, 512);
-            }).then(function (bits) {
-              return crypto.subtle.importKey("raw", bits.slice(32), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]).then(function (macKey) {
-                return crypto.subtle.verify("HMAC", macKey, mac, signed);
-              }).then(function (ok) {
-                if (!ok) throw new Error("wrong password");
-                return crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-CBC", false, ["decrypt"]);
-              });
-            }).then(function (aesKey) {
-              return crypto.subtle.decrypt({ name: "AES-CBC", iv: iv }, aesKey, b.slice(40, b.length - 32));
-            }).then(function (zipped) {
-              return new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
-            });
-          });
-        }
-        function simValue(table, row, column) { return table && table[row] ? table[row][column] : NaN; }
-
         // ---------- the panel ----------
         var stats = {};
         var selectedMode = null;   // math bet mode index shown: the game's (its bet mode, or the feature it bought), or one picked in the panel
         var gameMode = null;       // math bet mode index the game is in
         var modeNames = {};        // math bet mode index -> name
-        var shownUrl = null;
         var currentMath = null;
 
-        // the modes the game reported, and unlocked, those with simulation results
         function fillModes() {
           var indexes = Object.keys(modeNames);
-          (simIndex || []).forEach(function (f) { indexes.push(f.folder.split("_")[0]); });
           if (selectedMode != null) indexes.push(selectedMode);
           indexes = indexes.filter(function (v, i) { return indexes.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
-          var select = $("#sim-mode");
+          var select = $("#stats-mode");
           select.innerHTML = "";
           indexes.forEach(function (index) {
-            var folder = simFolder(index);
-            var name = folder ? folder.folder : (modeNames[index] || index);
-            var o = el("option", null, (index === gameMode ? "▶ " : "") + name);
+            var o = el("option", null, (index === gameMode ? "▶ " : "") + (modeNames[index] || index));
             o.value = index;
             select.appendChild(o);
           });
           select.value = selectedMode == null ? "" : selectedMode;
-          select.style.display = indexes.length ? "" : "none"; // an old build reports nothing
+          select.style.display = indexes.length ? "" : "none"; // nothing reported yet
         }
-        function fillFiles(file) {
-          var select = $("#sim-file");
-          var folder = simFolder(selectedMode);
-          fillModes();
-          select.innerHTML = "";
-          shownUrl = null;
-          if (!folder) { showText(simIndex ? "No data（build 時 Simulator/SimulationData 底下沒有這個模式的結果）" : ""); renderCompare(); return; }
-          folder.files.forEach(function (f) { var o = el("option", null, f); o.value = f; select.appendChild(o); });
-          select.value = file || simMainFile(folder, currentMath || "");
-          showFile();
-        }
-        function showFile() {
-          var folder = simFolder(selectedMode);
-          var file = $("#sim-file").value;
-          if (!folder || !file) return;
-          var url = simUrl(folder, file);
-          if (url === shownUrl) { renderCompare(); return; }
-          shownUrl = url;
-          var sim = loadSim(url);
-          showText(sim ? sim.text : "讀不到 " + file);
-          renderCompare();
-        }
-        function showText(text) {
-          var pre = $("#sim-text");
-          pre.textContent = text;
-          pre.scrollTop = 0;
-        }
-        // live vs simulated; the RTP range is where the live RTP is expected after this many rounds (95%, from the simulated standard deviation)
-        function renderCompare() {
-          var sim = simIndex && shownUrl ? simCache[shownUrl] : null;
-          var table = sim ? sim.table : null;
+        function render() {
           var r = stats[selectedMode] || newRecord();
-          var rtp = r.bet > 0 ? 100 * r.win / r.bet : NaN;
-          var sd = simValue(table, "Standard_Deviation", "ALL");
-          var simRtp = simValue(table, "Distribution_RTP", "ALL");
-          var band = r.spins > 0 && isFinite(sd) ? 196 * sd / Math.sqrt(r.spins) : NaN;
           var rows = [
-            ["Round", fmtInt(r.spins), fmtInt(simValue(table, "Entry_count", "ALL"))],
-            ["TotalWin / TotalBet", fmtMoney(r.win) + " / " + fmtMoney(r.bet), ""],
-            ["NetWin", fmtMoney(r.win - r.bet), ""],
-            ["RTP_95%_CI", isFinite(band) ? fmtPct(simRtp - band) + " ~ " + fmtPct(simRtp + band) : "-", ""],
-            ["TotalRTP", fmtPct(rtp), fmtPct(simRtp)],
-            ["Base RTP", fmtPct(r.partsBet > 0 ? 100 * r.bgWin / r.partsBet : NaN), fmtPct(simValue(table, "Distribution_RTP", "BG"))],
-            ["Free RTP", fmtPct(r.partsBet > 0 ? 100 * r.fgWin / r.partsBet : NaN), fmtPct(simValue(table, "Distribution_RTP", "FG"))],
-            ["TotalHits", fmtPct(r.spins > 0 ? 100 * r.hits / r.spins : NaN), fmtPct(simValue(table, "Win_Rate", "ALL"))],
-            ["Free Hits", fmtPct(r.fs > 0 ? 100 * r.fsHits / r.fs : NaN), fmtPct(simValue(table, "Win_Rate", "FS"))],
-            ["MaxWinX", fmtNum(r.maxMul, 2), fmtNum(simValue(table, "Higest_win", "ALL"), 2)],
-            ["FG Trigger", fmtInt(r.fg), ""],
-            ["FG Rate", fmtNum(r.fg > 0 ? r.spins / r.fg : NaN, 1), fmtNum(simValue(table, "Trigger_rate_1_in", "FG"), 1)],
-            ["FG AvgPay", fmtNum(r.fgKnown > 0 ? r.fgMulSum / r.fgKnown : NaN, 2), fmtNum(simValue(table, "Mean_win", "FG"), 2)]
+            ["Math", currentMath || "-"],
+            ["Round", fmtInt(r.spins)],
+            ["TotalWin / TotalBet", fmtMoney(r.win) + " / " + fmtMoney(r.bet)],
+            ["NetWin", fmtMoney(r.win - r.bet)],
+            ["TotalRTP", fmtPct(r.bet > 0 ? 100 * r.win / r.bet : NaN)],
+            ["Base RTP", fmtPct(r.partsBet > 0 ? 100 * r.bgWin / r.partsBet : NaN)],
+            ["Free RTP", fmtPct(r.partsBet > 0 ? 100 * r.fgWin / r.partsBet : NaN)],
+            ["TotalHits", fmtPct(r.spins > 0 ? 100 * r.hits / r.spins : NaN)],
+            ["Free Hits", fmtPct(r.fs > 0 ? 100 * r.fsHits / r.fs : NaN)],
+            ["MaxWinX", fmtNum(r.maxMul, 2)],
+            ["FG Trigger", fmtInt(r.fg)],
+            ["FG Rate", fmtNum(r.fg > 0 ? r.spins / r.fg : NaN, 1)],
+            ["FG AvgPay", fmtNum(r.fgKnown > 0 ? r.fgMulSum / r.fgKnown : NaN, 2)]
           ];
-          if (r.cheat > 0) rows.push(["CheatRound (NotCount)", fmtInt(r.cheat), ""]);
-          var columns = simIndex ? 3 : 2; // locked: the live column alone
-          if (!simIndex) rows = rows.filter(function (row) { return row[0] !== "RTP_95%_CI"; });
+          if (r.cheat > 0) rows.push(["CheatRound (NotCount)", fmtInt(r.cheat)]);
 
           var t = el("table", "compare");
           var hr = el("tr");
-          ["", "RealTime", "Simulation"].slice(0, columns).forEach(function (h, i) { hr.appendChild(el("th", i > 0 ? "num" : null, h)); });
+          ["", "RealTime"].forEach(function (h, i) { hr.appendChild(el("th", i > 0 ? "num" : null, h)); });
           t.appendChild(hr);
           rows.forEach(function (row) {
             var tr = el("tr");
-            row.slice(0, columns).forEach(function (c, i) { tr.appendChild(el(i === 0 ? "th" : "td", null, c)); });
+            row.forEach(function (c, i) { tr.appendChild(el(i === 0 ? "th" : "td", null, c)); });
             t.appendChild(tr);
           });
-          var box = $("#sim-compare");
+          var box = $("#stats-table");
           box.innerHTML = "";
           box.appendChild(t);
         }
 
-        // the panel follows the game when it changes mode; in between any other mode, and any file of it, can be picked
-        function showMode(index, math, name) {
-          if (math) currentMath = math;
+        // the panel follows the game when it changes mode; in between any other mode can be picked
+        function showMode(index, name) {
           if (name) modeNames[index] = name;
-          if (String(index) === gameMode) { renderCompare(); return; }
-          gameMode = String(index);
-          selectedMode = gameMode;
-          fillFiles(null);
+          if (String(index) !== gameMode) {
+            gameMode = String(index);
+            selectedMode = gameMode;
+            fillModes();
+          }
+          render();
         }
-        $("#sim-mode").onchange = function () { selectedMode = $("#sim-mode").value; fillFiles(null); };
-        $("#sim-file").onchange = showFile;
-
-        // the line between the statistics and the result text: drag for the statistics' height, double click for its own height
-        var panelLine = $("#panel-divider"), compare = $("#sim-compare");
-        panelLine.onpointerdown = function (e) {
-          e.preventDefault();
-          panelLine.setPointerCapture(e.pointerId);
-          document.body.classList.add("dragging-h");
-          var startY = e.clientY, startHeight = compare.offsetHeight;
-          var maxHeight = $("#sim-panel").clientHeight - panelLine.offsetHeight - 60;
-          panelLine.onpointermove = function (m) {
-            compare.style.height = Math.max(0, Math.min(maxHeight, startHeight + m.clientY - startY)) + "px";
-          };
-          panelLine.onpointerup = function () {
-            panelLine.onpointermove = panelLine.onpointerup = null;
-            document.body.classList.remove("dragging-h");
-          };
-        };
-        panelLine.ondblclick = function () { compare.style.height = ""; };
-        $("#stats-reset").onclick = function () { stats = {}; renderCompare(); };
-
-        // ---------- locked / unlocked: the password is kept for this browser tab, shared by the units of the host ----------
-        var PASSWORD_KEY = "webPanel.simulation";
-        function storage(value) {
-          try {
-            if (value === undefined) return sessionStorage.getItem(PASSWORD_KEY);
-            if (value === null) sessionStorage.removeItem(PASSWORD_KEY); else sessionStorage.setItem(PASSWORD_KEY, value);
-          } catch (e) { return null; }
-        }
-        function unlock(password, quiet) {
-          var msg = $("#sim-unlock-msg");
-          if (!quiet) msg.textContent = "解密中…";
-          return decryptSim(password).then(function (data) {
-            simIndex = data.index || [];
-            simFiles = data.files || {};
-            simCache = {};
-            if (selectedMode == null && simIndex.length) selectedMode = simIndex[0].folder.split("_")[0]; // until the game reports its mode
-            storage(password);
-            $("#layout").classList.remove("sim-locked");
-            $("#sim-unlock").hidden = true;
-            $("#sim-password").value = "";
-            msg.textContent = "";
-            fillFiles(null);
-          }, function (err) {
-            if (quiet) return;
-            msg.textContent = err.message === "wrong password" ? "密碼錯誤" : err.message === "no data" ? "這個版本沒有模擬數據" : "需要 https 才能解密";
-          });
-        }
-        function lock() {
-          simIndex = null;
-          simFiles = {};
-          simCache = {};
-          storage(null);
-          $("#layout").classList.add("sim-locked");
-          fillFiles(null);
-        }
-        // the hidden way in: click the panel title 5 times
-        var clicks = [];
-        $(".panel-title").onclick = function () {
-          var now = Date.now();
-          clicks = clicks.filter(function (t) { return now - t < 2000; }).concat([now]);
-          if (clicks.length < 5 || simIndex) return;
-          clicks = [];
-          var form = $("#sim-unlock");
-          form.hidden = !form.hidden;
-          $("#sim-unlock-msg").textContent = "";
-          if (!form.hidden) $("#sim-password").focus();
-        };
-        function submitPassword() {
-          var password = $("#sim-password").value;
-          if (password) unlock(password, false);
-        }
-        $("#sim-unlock-ok").onclick = submitPassword;
-        $("#sim-password").onPageKey = function (e) { // see the key listener below: the field's own listeners get no keys
-          if (e.key === "Enter") submitPassword();
-          else if (e.key === "Escape") $("#sim-unlock").hidden = true;
-        };
-        // The game listens to the keyboard on the whole page and swallows the keys (only pasting got through).
-        // Registered before the game loads, at the first stop of every key event: keys typed in the page's own fields never reach the game
-        // (nor the field's own listeners, so a field handles its keys in onPageKey).
-        ["keydown", "keypress", "keyup"].forEach(function (type) {
-          window.addEventListener(type, function (e) {
-            if (!e.target || !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-            e.stopImmediatePropagation();
-            if (type === "keydown" && e.target.onPageKey) e.target.onPageKey(e);
-          }, true);
-        });
-        $("#sim-lock").onclick = lock;
-        // another unit of this tab unlocked or locked
-        window.addEventListener("storage", function (e) {
-          if (e.key !== PASSWORD_KEY) return;
-          if (e.newValue && !simIndex) unlock(e.newValue, true);
-          else if (!e.newValue && simIndex) lock();
-        });
-        var savedPassword = storage();
-        if (savedPassword) unlock(savedPassword, true);
-        fillFiles(null);
+        $("#stats-mode").onchange = function () { selectedMode = $("#stats-mode").value; render(); };
+        $("#stats-reset").onclick = function () { stats = {}; render(); };
+        fillModes();
+        render();
 
         // messages of the game (WebPanel.jslib calls this directly)
         window.webPanel = {
@@ -581,12 +364,13 @@
               moneyDivisor = msg.moneyDivisor || 1;
               currentMath = msg.math;
               (msg.modes || []).forEach(function (m) { modeNames[m.index] = m.name; });
-              fillFiles($("#sim-file").value || null);
+              fillModes();
+              render();
             } else if (msg.type === "mode") {
-              showMode(msg.index, null, msg.mode);
+              showMode(msg.index, msg.mode);
             } else if (msg.type === "spin") {
               addSpin(msg);
-              showMode(msg.index, msg.math, msg.mode); // a bought feature shows its own mode until the game switches back
+              showMode(msg.index, msg.mode); // a bought feature shows its own mode until the game switches back
             }
           }
         };
@@ -607,7 +391,7 @@
         var PANEL_MIN = 300, GAME_MIN = 160, CHROME = 40; // CHROME: paddings, gaps and the line
         var panelWidth = null; // set by dragging, null = the default
         var centered = false;
-        var panel = $("#sim-panel"), spacer = $("#unit-spacer");
+        var panel = $("#stats-panel"), spacer = $("#unit-spacer");
         function layoutGame() {
           if (isMobile) return;
           var sides = centered ? 2 : 1;
